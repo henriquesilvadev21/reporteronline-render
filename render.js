@@ -9,7 +9,7 @@ const SITE = (process.env.SITE_URL || '').replace(/\/$/, '');
 const KEY = process.env.RENDER_KEY || '';
 if (!SITE || !KEY) { console.error('Faltam SITE_URL ou RENDER_KEY.'); process.exit(1); }
 
-const FPS = 30, SEGUNDOS = 8, ANIMACAO = 6;
+const FPS = 30;
 const chamar = async (rota, opcoes = {}) => {
   const r = await fetch(`${SITE}/render/api/${rota}`, {
     method: 'POST', signal: AbortSignal.timeout(120000), ...opcoes, headers: { authorization: `Bearer ${KEY}`, ...opcoes.headers },
@@ -44,21 +44,21 @@ async function gerar(pagina, job) {
   const quadro = async (nome, p, qualidade) => Buffer.from(await pagina.evaluate((n, x, q) => window.ROArte.frame(n, x, q), nome, p, qualidade), 'base64');
   const feed = await quadro('feed', 1, 0.92), story = await quadro('story', 1, 0.92);
 
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'story-')), saida = path.join(dir, 'story.mp4');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'story-')), saida = path.join(dir, 'story.mp4'), trilha = path.join(dir, 'trilha.wav');
   try {
+    // a trilha é composta pela própria página de desenho: nada de música de terceiros
+    const SEGUNDOS = await pagina.evaluate(() => window.ROArte.seconds);
+    fs.writeFileSync(trilha, Buffer.from(await pagina.evaluate(() => window.ROArte.track()), 'base64'));
     // cada quadro vai direto para o ffmpeg: o tempo do vídeo não depende da velocidade da máquina
     const ff = spawn('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'image2pipe', '-c:v', 'mjpeg', '-framerate', String(FPS), '-i', '-',
-      '-f', 'lavfi', '-i', 'anullsrc=r=44100:cl=stereo', '-t', String(SEGUNDOS), '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '21',
+      '-i', trilha, '-af', 'volume=1.5', '-ar', '44100', '-ac', '2', '-t', String(SEGUNDOS), '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '21',
       '-vf', 'scale=in_range=full:out_range=tv,format=yuv420p', '-color_range', 'tv', '-r', String(FPS), '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', saida], { stdio: ['pipe', 'inherit', 'inherit'] });
     const acabou = new Promise((ok, no) => { ff.on('error', no); ff.on('close', (c) => (c === 0 ? ok() : no(new Error(`ffmpeg saiu com ${c}`)))); });
     acabou.catch(() => {});
     ff.stdin.on('error', () => { /* o motivo aparece em "acabou" */ });
-    let ultimo;
     for (let i = 0; i < FPS * SEGUNDOS && ff.exitCode === null; i++) {
-      const p = Math.min(1, i / (FPS * ANIMACAO));
-      if (p < 1 || !ultimo) ultimo = await quadro('story', p, 0.9);
-      else if (i === FPS * ANIMACAO) ultimo = await quadro('story', 1, 0.9);
-      if (!ff.stdin.write(ultimo)) await Promise.race([new Promise((ok) => ff.stdin.once('drain', ok)), acabou]);
+      const quadroDoVideo = Buffer.from(await pagina.evaluate((t) => window.ROArte.video(t), i / FPS), 'base64');
+      if (!ff.stdin.write(quadroDoVideo)) await Promise.race([new Promise((ok) => ff.stdin.once('drain', ok)), acabou]);
     }
     ff.stdin.end();
     await acabou;
