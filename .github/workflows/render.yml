@@ -1,0 +1,41 @@
+name: Gerar artes e stories
+
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# uma geração por vez; a próxima espera na fila
+concurrency:
+  group: render
+  cancel-in-progress: false
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Conferir a fila
+        id: fila
+        run: node render.js --conferir
+        env:
+          SITE_URL: ${{ vars.SITE_URL }}
+          RENDER_KEY: ${{ secrets.RENDER_KEY }}
+      - name: Instalar o ffmpeg
+        if: steps.fila.outputs.pendentes != '0'
+        run: which ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+      - if: steps.fila.outputs.pendentes != '0'
+        run: npm ci --no-audit --no-fund
+      - name: Gerar o que estiver pendente
+        if: steps.fila.outputs.pendentes != '0'
+        run: node render.js
+        env:
+          SITE_URL: ${{ vars.SITE_URL }}
+          RENDER_KEY: ${{ secrets.RENDER_KEY }}

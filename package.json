@@ -1,0 +1,8 @@
+{
+  "name": "reporteronline-render",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Gera as artes (feed e story) e o story em vídeo dos portais, no GitHub Actions",
+  "dependencies": { "puppeteer-core": "^24.0.0" }
+}
