@@ -2,7 +2,8 @@ name: Gerar artes e stories
 
 on:
   schedule:
-    - cron: '*/5 * * * *'
+    # reserva: o GitHub atrasa muito este horário; o normal é o site chamar na hora
+    - cron: '3-59/5 * * * *'
   workflow_dispatch:
 
 permissions:
