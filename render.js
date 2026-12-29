@@ -43,13 +43,15 @@ async function gerar(pagina, job) {
   // A narração é um complemento: se o serviço de voz falhar, o vídeo sai com a trilha.
   const [fala, assinatura] = await Promise.all(['fala', 'assinatura'].map((t) => comoTexto(job, t).catch((e) => (console.error('Sem narração:', e.message), null))));
   const [foto1, foto2, foto3] = await Promise.all(['foto1', 'foto2', 'foto3'].map((t) => comoTexto(job, t)));
-  await pagina.evaluate((j) => window.ROArte.prepare(j), { ...job, cover, logo, avatar, fala, assinatura, foto1, foto2, foto3 });
+  // Música enviada pelo cliente; se não vier, o vídeo sai com a trilha composta.
+  const trilhaDele = await comoTexto(job, 'trilha').catch(() => null);
+  await pagina.evaluate((j) => window.ROArte.prepare(j), { ...job, cover, logo, avatar, fala, assinatura, foto1, foto2, foto3, trilha: trilhaDele });
   const quadro = async (nome, p, qualidade) => Buffer.from(await pagina.evaluate((n, x, q) => window.ROArte.frame(n, x, q), nome, p, qualidade), 'base64');
   const feed = await quadro('feed', 1, 0.92), story = await quadro('story', 1, 0.92);
 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'story-')), saida = path.join(dir, 'story.mp4'), trilha = path.join(dir, 'trilha.wav');
   try {
-    // a trilha é composta pela própria página de desenho: nada de música de terceiros
+    // a página monta a trilha: a composta pelo sistema ou a que o cliente enviou
     const SEGUNDOS = await pagina.evaluate(() => window.ROArte.seconds);
     fs.writeFileSync(trilha, Buffer.from(await pagina.evaluate(() => window.ROArte.track()), 'base64'));
     // Cada fala entra no seu momento e a trilha abaixa para a voz ficar na frente.
