@@ -42,7 +42,8 @@ async function gerar(pagina, job) {
   const [cover, logo, avatar] = await Promise.all(['cover', 'logo', 'avatar'].map((t) => comoTexto(job, t)));
   // A narração é um complemento: se o serviço de voz falhar, o vídeo sai com a trilha.
   const [fala, assinatura] = await Promise.all(['fala', 'assinatura'].map((t) => comoTexto(job, t).catch((e) => (console.error('Sem narração:', e.message), null))));
-  await pagina.evaluate((j) => window.ROArte.prepare(j), { ...job, cover, logo, avatar, fala, assinatura });
+  const [foto1, foto2, foto3] = await Promise.all(['foto1', 'foto2', 'foto3'].map((t) => comoTexto(job, t)));
+  await pagina.evaluate((j) => window.ROArte.prepare(j), { ...job, cover, logo, avatar, fala, assinatura, foto1, foto2, foto3 });
   const quadro = async (nome, p, qualidade) => Buffer.from(await pagina.evaluate((n, x, q) => window.ROArte.frame(n, x, q), nome, p, qualidade), 'base64');
   const feed = await quadro('feed', 1, 0.92), story = await quadro('story', 1, 0.92);
 
