@@ -40,7 +40,9 @@ const comoTexto = async (job, tipo) => {
 
 async function gerar(pagina, job) {
   const [cover, logo, avatar] = await Promise.all(['cover', 'logo', 'avatar'].map((t) => comoTexto(job, t)));
-  await pagina.evaluate((j) => window.ROArte.prepare(j), { ...job, cover, logo, avatar });
+  // A narração é um complemento: se o serviço de voz falhar, o vídeo sai com a trilha.
+  const [fala, assinatura] = await Promise.all(['fala', 'assinatura'].map((t) => comoTexto(job, t).catch((e) => (console.error('Sem narração:', e.message), null))));
+  await pagina.evaluate((j) => window.ROArte.prepare(j), { ...job, cover, logo, avatar, fala, assinatura });
   const quadro = async (nome, p, qualidade) => Buffer.from(await pagina.evaluate((n, x, q) => window.ROArte.frame(n, x, q), nome, p, qualidade), 'base64');
   const feed = await quadro('feed', 1, 0.92), story = await quadro('story', 1, 0.92);
 
@@ -49,9 +51,19 @@ async function gerar(pagina, job) {
     // a trilha é composta pela própria página de desenho: nada de música de terceiros
     const SEGUNDOS = await pagina.evaluate(() => window.ROArte.seconds);
     fs.writeFileSync(trilha, Buffer.from(await pagina.evaluate(() => window.ROArte.track()), 'base64'));
+    // Cada fala entra no seu momento e a trilha abaixa para a voz ficar na frente.
+    const tempos = await pagina.evaluate(() => window.ROArte.timing?.());
+    const falas = [[fala, 0.8], [assinatura, tempos?.signAt]].filter(([audio, quando]) => audio && quando).map(([audio, quando], i) => {
+      const arquivo = path.join(dir, `fala${i}.mp3`);
+      fs.writeFileSync(arquivo, Buffer.from(audio.slice(audio.indexOf(',') + 1), 'base64'));
+      return { arquivo, atraso: Math.round(quando * 1000) };
+    });
+    const som = falas.length
+      ? ['-filter_complex', `[1:a]volume=0.4[m];${falas.map((f, i) => `[${i + 2}:a]adelay=${f.atraso}:all=1,volume=1.6[v${i}]`).join(';')};[m]${falas.map((f, i) => `[v${i}]`).join('')}amix=inputs=${falas.length + 1}:duration=first:normalize=0,alimiter=limit=0.95[a]`, '-map', '0:v', '-map', '[a]']
+      : ['-af', 'volume=1.5'];
     // cada quadro vai direto para o ffmpeg: o tempo do vídeo não depende da velocidade da máquina
     const ff = spawn('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'image2pipe', '-c:v', 'mjpeg', '-framerate', String(FPS), '-i', '-',
-      '-i', trilha, '-af', 'volume=1.5', '-ar', '44100', '-ac', '2', '-t', String(SEGUNDOS), '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '21',
+      '-i', trilha, ...falas.flatMap((f) => ['-i', f.arquivo]), ...som, '-ar', '44100', '-ac', '2', '-t', String(SEGUNDOS), '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '21',
       '-vf', 'scale=in_range=full:out_range=tv,format=yuv420p', '-color_range', 'tv', '-r', String(FPS), '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', saida], { stdio: ['pipe', 'inherit', 'inherit'] });
     const acabou = new Promise((ok, no) => { ff.on('error', no); ff.on('close', (c) => (c === 0 ? ok() : no(new Error(`ffmpeg saiu com ${c}`)))); });
     acabou.catch(() => {});
